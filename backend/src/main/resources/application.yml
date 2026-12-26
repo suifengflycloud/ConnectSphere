@@ -1,0 +1,14 @@
+server:
+  port: ${PORT:18080}
+  address: ${BIND_ADDRESS:127.0.0.1}
+
+spring:
+  servlet:
+    multipart:
+      max-file-size: 2048MB
+      max-request-size: 2048MB
+  jackson:
+    default-property-inclusion: non_null
+
+connectsphere:
+  data-dir: ${CONNECTSPHERE_DATA_DIR:${user.home}/.connectsphere}
