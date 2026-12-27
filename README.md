@@ -57,3 +57,21 @@ cd frontend
 npm install
 npm run dev
 ```
+
+---
+
+## Windows x64 免安装单文件 `.exe` 打包（内置 Java 运行环境）
+
+项目通过 **`jlink`（精简内置 JRE 21） + Spring Boot 单 JAR + `electron-builder`（`portable` 便携单文件目标）** 将前后端与 Java 运行环境完整封装为**唯一一个免安装 Windows x64 `.exe` 文件**：
+
+- 用户电脑**无需安装 Java**、**无需配置 `JAVA_HOME` 或 `PATH` 环境变量**，双击 `.exe` 即刻打开独立桌面窗口。
+- **GitHub Actions 自动打包发布**（[`.github/workflows/release-windows.yml`](.github/workflows/release-windows.yml)）：
+  - 普通 `push` 代码或提 `PR` **不会触发**构建。
+  - **触发方式 1（手动）**：在 GitHub 仓库 `Actions` → `Release Windows x64 Portable EXE` 点击 **Run workflow** 并填写版本号（如 `v1.0.0`）。
+  - **触发方式 2（Tag 推送）**：
+    ```bash
+    git tag v1.0.0
+    git push origin v1.0.0
+    ```
+  - 构建完成后自动创建 GitHub Release 并仅上传单个 `ConnectSphere-<version>-windows-x64.exe` 附件。
+

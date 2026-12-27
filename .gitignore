@@ -9,10 +9,13 @@ target/
 backend/target/
 backend/src/main/resources/static/
 
-# Node / Frontend build
+# Node / Frontend & Desktop build
 node_modules/
 frontend/node_modules/
 frontend/dist/
+desktop/node_modules/
+desktop/bundle/
+desktop/out/
 
 # IDE & OS
 .idea/
@@ -28,6 +31,7 @@ frontend/dist/
 *.zip
 *.tar.gz
 *.rar
+*.exe
 *.csphere
 
 # JVM crash logs

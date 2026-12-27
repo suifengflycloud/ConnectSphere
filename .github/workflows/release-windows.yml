@@ -1,0 +1,168 @@
+name: Release Windows x64 Portable EXE
+
+# 触发条件：
+# 1. 普通 push 代码、提交 PR 时【不会】自动触发
+# 2. 支持在 GitHub Actions 页面手动点击运行 (workflow_dispatch)
+# 3. 支持推送 v* 版本标签（例如 v1.0.0）时自动触发
+on:
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: '发布版本 Tag（例如 v1.0.0，手动触发创建 Release 时使用）'
+        required: true
+        default: 'v1.0.0'
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-x64:
+    name: Build Windows x64 Single-File EXE & Release
+    runs-on: windows-latest
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve release tag and semantic version
+        shell: pwsh
+        run: |
+          if ("${{ github.ref_type }}" -eq "tag") {
+            $tag = "${{ github.ref_name }}"
+          } elseif (-not [string]::IsNullOrWhiteSpace("${{ inputs.tag_name }}")) {
+            $tag = "${{ inputs.tag_name }}".Trim()
+          } else {
+            $tag = "v1.0.0"
+          }
+
+          if (-not $tag.StartsWith("v")) {
+            $tag = "v$tag"
+          }
+
+          $semver = $tag.TrimStart("v")
+          if ($semver -notmatch '^\d+\.\d+\.\d+') {
+            $semver = "1.0.0"
+          }
+
+          "RELEASE_TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "APP_VERSION=$semver" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          Write-Host "Release Tag: $tag | App Version: $semver"
+
+      - name: Set up JDK 21 (Windows x64)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          architecture: x64
+          cache: maven
+
+      - name: Set up Node.js 22 (Windows x64)
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          architecture: x64
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build Vue 3 frontend and copy into Spring Boot static resources
+        shell: pwsh
+        run: |
+          Push-Location frontend
+          npm ci
+          npm run build
+          Pop-Location
+
+          $staticDir = "backend/src/main/resources/static"
+          if (Test-Path $staticDir) {
+            Remove-Item -Recurse -Force $staticDir
+          }
+          New-Item -ItemType Directory -Force -Path $staticDir | Out-Null
+          Copy-Item -Recurse -Force "frontend/dist/*" $staticDir
+
+      - name: Package Spring Boot backend executable JAR
+        shell: pwsh
+        run: |
+          Push-Location backend
+          mvn -B clean package -DskipTests
+          Pop-Location
+
+          $backendBundleDir = "desktop/bundle/backend"
+          if (Test-Path $backendBundleDir) {
+            Remove-Item -Recurse -Force $backendBundleDir
+          }
+          New-Item -ItemType Directory -Force -Path $backendBundleDir | Out-Null
+          Copy-Item -Force "backend/target/connectsphere.jar" "$backendBundleDir/connectsphere.jar"
+
+      - name: Build custom embedded Windows x64 JRE via jlink
+        shell: pwsh
+        run: |
+          $jreDir = "desktop/bundle/jre"
+          if (Test-Path $jreDir) {
+            Remove-Item -Recurse -Force $jreDir
+          }
+
+          $modules = "java.base,java.compiler,java.desktop,java.instrument,java.logging,java.management,java.naming,java.net.http,java.prefs,java.rmi,java.scripting,java.security.jgss,java.security.sasl,java.sql,jdk.crypto.ec,jdk.charsets,jdk.jfr,jdk.unsupported"
+
+          & "$env:JAVA_HOME/bin/jlink.exe" `
+            --add-modules $modules `
+            --strip-debug `
+            --no-man-pages `
+            --no-header-files `
+            --compress=zip-6 `
+            --output $jreDir
+
+          if (-not (Test-Path "$jreDir/bin/java.exe")) {
+            throw "jlink failed to produce embedded Windows x64 java.exe"
+          }
+          & "$jreDir/bin/java.exe" -version
+
+      - name: Package single-file portable Windows x64 EXE
+        shell: pwsh
+        run: |
+          Push-Location desktop
+          if (Test-Path "out") {
+            Remove-Item -Recurse -Force "out"
+          }
+          npm version $env:APP_VERSION --no-git-tag-version --allow-same-version
+          npm install
+          npx electron-builder --win portable --x64 --publish never
+          Pop-Location
+
+          # Remove intermediate directories and non-exe metadata so strictly 1 single .exe remains
+          if (Test-Path "desktop/out/win-unpacked") {
+            Remove-Item -Recurse -Force "desktop/out/win-unpacked"
+          }
+          Get-ChildItem -Path "desktop/out" -File | Where-Object { $_.Extension -ne ".exe" } | Remove-Item -Force
+
+          $exeFiles = @(Get-ChildItem -Path "desktop/out" -Filter "*.exe" -File)
+          if ($exeFiles.Count -ne 1) {
+            throw "Expected exactly 1 single-file .exe output, but found $($exeFiles.Count)"
+          }
+
+          $exePath = $exeFiles[0].FullName
+          $sizeMb = [math]::Round($exeFiles[0].Length / 1MB, 2)
+          Write-Host "Successfully built portable single-file EXE: $exePath ($sizeMb MB)"
+          "EXE_ASSET_PATH=$exePath" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Create GitHub Release and upload single EXE attachment
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          target_commitish: ${{ github.sha }}
+          name: ConnectSphere ${{ env.RELEASE_TAG }}
+          body: |
+            ## ConnectSphere ${{ env.RELEASE_TAG }}（Windows x64 免安装单文件版）
+
+            - **适用系统**：Windows 10 / Windows 11 64 位（`x64 / amd64`）
+            - **免安装 & 免配置 Java**：已将精简版 Java 运行环境（JRE 21）完整内置到单个 `.exe` 文件中，用户电脑**无需安装 Java，无需配置 JDK/JRE 环境变量**，下载该 `.exe` 双击即可直接启动使用。
+          files: ${{ env.EXE_ASSET_PATH }}
+          fail_on_unmatched_files: true
+          overwrite_files: true
+          generate_release_notes: true
+          draft: false
+          prerelease: false
