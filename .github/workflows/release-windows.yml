@@ -27,7 +27,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Resolve release tag and semantic version
         shell: pwsh
@@ -54,7 +54,7 @@ jobs:
           Write-Host "Release Tag: $tag | App Version: $semver"
 
       - name: Set up JDK 21 (Windows x64)
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
@@ -62,7 +62,7 @@ jobs:
           cache: maven
 
       - name: Set up Node.js 22 (Windows x64)
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '22'
           architecture: x64
@@ -150,7 +150,7 @@ jobs:
           "EXE_ASSET_PATH=$exePath" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Create GitHub Release and upload single EXE attachment
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           target_commitish: ${{ github.sha }}
